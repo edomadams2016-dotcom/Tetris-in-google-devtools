@@ -1,0 +1,177 @@
+(function() {
+    const COLS = 10, ROWS = 20;
+    const EMPTY = '⬛', NEXT_BOX = '🔲', FLASH = '⬜';
+    const P1_BORDER = '🟦', P2_BORDER = '🟧', SINGLE_BORDER = '⬜';
+    
+    const COLOR_MAP = { I: '🟦', O: '🟨', T: '🟪', L: '🟦', J: '🟧', S: '🟩', Z: '🟥' };
+    const SHAPES = [
+        { name: 'I', data: [[1, 1, 1, 1]] }, { name: 'O', data: [[1, 1], [1, 1]] },
+        { name: 'T', data: [[0, 1, 0], [1, 1, 1]] }, { name: 'L', data: [[1, 0, 0], [1, 1, 1]] },
+        { name: 'J', data: [[0, 0, 1], [1, 1, 1]] }, { name: 'S', data: [[0, 1, 1], [1, 1, 0]] },
+        { name: 'Z', data: [[1, 1, 0], [0, 1, 1]] }
+    ];
+
+    let gameState = 'MENU'; let mode = 1; let players = [];
+
+    function createPlayer(id, borderEmoji) {
+        return {
+            id, border: borderEmoji, score: 0,
+            board: Array.from({ length: ROWS }, () => Array(COLS).fill(0)),
+            current: null, next: null, flashingLines: [], gameOver: false
+        };
+    }
+
+    function getRandomPiece() {
+        const type = SHAPES[Math.floor(Math.random() * SHAPES.length)];
+        return { x: 3, y: 0, shape: JSON.parse(JSON.stringify(type.data)), color: COLOR_MAP[type.name] };
+    }
+
+    function checkGameOver() {
+        if (mode === 1) {
+            if (players[0].gameOver) {
+                alert(`GAME OVER! Score: ${players[0].score}`);
+                gameState = 'MENU';
+            }
+        } else {
+            // Multiplayer: Game ends if ANYONE dies
+            const p1 = players[0], p2 = players[1];
+            if (p1.gameOver || p2.gameOver) {
+                let msg = "";
+                if (p1.score > p2.score) msg = `🏆 PLAYER 1 WINS!\nScore: ${p1.score} vs ${p2.score}`;
+                else if (p2.score > p1.score) msg = `🏆 PLAYER 2 WINS!\nScore: ${p2.score} vs ${p1.score}`;
+                else msg = `🤝 IT'S A DRAW!\nBoth scored ${p1.score}`;
+                
+                alert(msg);
+                gameState = 'MENU';
+            }
+        }
+        render();
+    }
+
+    function spawnPiece(p) {
+        if (p.gameOver) return;
+        p.current = p.next || getRandomPiece();
+        p.next = getRandomPiece();
+        if (collide(p, 0, 0)) {
+            p.gameOver = true;
+            checkGameOver();
+        }
+    }
+
+    function collide(p, dx, dy, s = p.current.shape) {
+        return s.some((row, y) => row.some((cell, x) => {
+            let ny = p.current.y + y + dy, nx = p.current.x + x + dx;
+            return cell && (nx < 0 || nx >= COLS || ny >= ROWS || (ny >= 0 && p.board[ny][nx]));
+        }));
+    }
+
+    function rotate(matrix) { return matrix[0].map((_, i) => matrix.map(row => row[i]).reverse()); }
+
+    async function freeze(p) {
+        if (p.gameOver) return;
+        p.current.shape.forEach((row, y) => row.forEach((cell, x) => {
+            if (cell) p.board[p.current.y + y][p.current.x + x] = p.current.color;
+        }));
+        let lines = [];
+        p.board.forEach((row, y) => { if (row.every(c => c)) lines.push(y); });
+        if (lines.length > 0) {
+            p.flashingLines = lines;
+            for (let i = 0; i < 3; i++) { render(); await new Promise(r => setTimeout(r, 60)); p.flashingLines = (i % 2 === 0) ? [] : lines; }
+            lines.forEach(y => { p.board.splice(y, 1); p.board.unshift(Array(COLS).fill(0)); p.score += 100; });
+            p.flashingLines = [];
+        }
+        spawnPiece(p); render();
+    }
+
+    function render() {
+        console.clear();
+        if (gameState === 'MENU') {
+            console.log(`%c\n  TETRIS DUEL\n  1: Single | 2: Multi | ENTER: Start\n  [Mode: ${mode === 1 ? 'SINGLE' : 'MULTI'}]`, "color: #ff00ff; font-weight: bold; font-size: 14px;");
+            return;
+        }
+
+        let out = "";
+        players.forEach(p => out += `  P${p.id}: ${p.score}      `);
+        out += "\n";
+
+        for (let y = -1; y <= ROWS; y++) {
+            players.forEach((p, i) => {
+                if (y === -1 || y === ROWS) {
+                    out += p.border.repeat(COLS + 2);
+                } else {
+                    out += p.border;
+                    for (let x = 0; x < COLS; x++) {
+                        let isP = !p.gameOver && p.current && p.current.shape.some((row, py) => row.some((cell, px) => cell && p.current.y + py === y && p.current.x + px === x));
+                        out += p.flashingLines.includes(y) ? FLASH : (isP ? p.current.color : (p.board[y][x] || EMPTY));
+                    }
+                    out += p.border;
+                }
+                
+                if (mode === 1 && y >= 0 && y < 2) {
+                    out += "  NEXT: ";
+                    p.next.shape.forEach((row, ry) => { if(ry === y) row.forEach(c => out += c ? p.next.color : NEXT_BOX)});
+                }
+                out += (i < players.length - 1) ? "    " : "";
+            });
+            out += "\n";
+        }
+
+        if (mode === 2) {
+            out += "\n";
+            players.forEach(p => out += `      NEXT:             `);
+            out += "\n";
+            for (let rIdx = 0; rIdx < 2; rIdx++) {
+                players.forEach((p, i) => {
+                    out += "     ";
+                    for (let cIdx = 0; cIdx < 4; cIdx++) {
+                        out += (p.next.shape[rIdx] && p.next.shape[rIdx][cIdx]) ? p.next.color : NEXT_BOX;
+                    }
+                    out += (i < players.length - 1) ? "           " : "";
+                });
+                out += "\n";
+            }
+        }
+        out += `\n (P) PAUSE | P1: WASD | P2: ARROWS`;
+        console.log(out);
+    }
+
+    window.addEventListener('keydown', e => {
+        const key = e.key.toLowerCase();
+        if (gameState === 'MENU') {
+            if (key === '1') { mode = 1; render(); }
+            if (key === '2') { mode = 2; render(); }
+            if (key === 'enter') {
+                players = mode === 1 ? [createPlayer(1, SINGLE_BORDER)] : [createPlayer(1, P1_BORDER), createPlayer(2, P2_BORDER)];
+                players.forEach(p => { p.next = getRandomPiece(); spawnPiece(p); });
+                gameState = 'PLAYING';
+            }
+            return;
+        }
+        if (key === 'p') gameState = (gameState === 'PLAYING' ? 'PAUSED' : 'PLAYING');
+        if (gameState !== 'PLAYING') return;
+
+        let p1 = players[0];
+        if (!p1.gameOver) {
+            if (key === 'a' && !collide(p1, -1, 0)) p1.current.x--;
+            if (key === 'd' && !collide(p1, 1, 0)) p1.current.x++;
+            if (key === 's' && !collide(p1, 0, 1)) p1.current.y++;
+            if (key === 'w') { const r = rotate(p1.current.shape); if (!collide(p1, 0, 0, r)) p1.current.shape = r; }
+        }
+        if (mode === 2 && players[1] && !players[1].gameOver) {
+            let p2 = players[1];
+            if (e.key === 'ArrowLeft' && !collide(p2, -1, 0)) p2.current.x--;
+            if (e.key === 'ArrowRight' && !collide(p2, 1, 0)) p2.current.x++;
+            if (e.key === 'ArrowDown' && !collide(p2, 0, 1)) p2.current.y++;
+            if (e.key === 'ArrowUp') { const r = rotate(p2.current.shape); if (!collide(p2, 0, 0, r)) p2.current.shape = r; }
+        }
+        render();
+    });
+
+    setInterval(() => {
+        if (gameState === 'PLAYING') {
+            players.forEach(p => { if (!p.gameOver) { if (!collide(p, 0, 1)) p.current.y++; else freeze(p); } });
+            render();
+        }
+    }, 800);
+    render();
+})();
